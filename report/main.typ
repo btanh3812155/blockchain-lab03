@@ -69,3 +69,11 @@
 - *Is the roll predictable?* Yes. `rollTheDice()` computes `keccak256(abi.encodePacked(blockhash(block.number - 1), address(this), nonce)) % 16`; all inputs are public, so a contract can reproduce the roll in the same block.
 - *Why use a contract instead of Node.js?* Atomicity: `RiggedRoll.riggedRoll()` checks the roll and calls `rollTheDice()` in one transaction, reverting `NotWinningRoll` when roll > 5. An off-chain script can lose the 0.002 ETH fee if another transaction changes the nonce or lands in the next block.
 - *Who can call `withdraw()` on `RiggedRoll`?* Only the owner (`onlyOwner`), set to the frontend/burner wallet at deployment. It can send prizes to any target address; other callers revert with `OwnableUnauthorizedAccount`.
+
+== Build a DEX
+
+`DEX` is a constant-product AMM ($x dot y = k$) between ETH and `Balloons` (BAL) with a 0.3% fee: `xInputWithFee = xInput * 997` and `yOutput = xInputWithFee * yReserves / (1000 * xReserves + xInputWithFee)`. `init()` can run once and mints LP shares equal to the ETH balance; `ethToToken()` and `tokenToEth()` quote against reserves before applying the input; `deposit()` adds 1 wei to the token amount so integer rounding does not underfund the pool; `withdraw()` returns ETH and BAL proportionally. Swaps have no `minAmountOut` or deadline, so they are vulnerable to sandwich attacks; adding a slippage tolerance fixes both sandwiching and same-block concurrency. Verified with 12 passing tests and deployed on Sepolia with 0.02 ETH / 0.02 BAL.
+
+== Oracles
+
+`WhitelistOracle` deploys `SimpleOracle` children, removes them with swap-and-pop, and returns the median of feeds no older than 24 seconds; one compromised admin key or provider collusion breaks it. `StakingOracle` uses a 100 ORA minimum stake, 24-block buckets, 1 ORA rewards and missed-bucket penalties, and slashes nodes reporting more than 10% away from the median. `OptimisticOracle` models an assertion as a real-world yes/no claim: `assertEvent()` locks a 2x reward bond, `proposeOutcome()` and `disputeOutcome()` enforce timing and bond rules, `claimUndisputedReward()`/`claimDisputedReward()`/`claimRefund()` pay out after the dispute window, and `settleAssertion()` lets the decider choose the winner. Verified with 35 passing OptimisticOracle tests; `OptimisticOracle` and `Decider` are verified on Sepolia.
