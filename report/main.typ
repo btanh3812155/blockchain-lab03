@@ -51,36 +51,21 @@
 = Challenge Answers
 == Tokenization
 
-- *Ownership?* The address returned by `ownerOf(tokenId)`; only the owner or an approved operator can transfer it, emitting `Transfer`.
-- *Approvals?* `approve` authorizes one token, `setApprovalForAll` an operator; `balanceOf` counts holdings.
-- *Mint?* `mintItem` is public in the lab; a wallet still needs ETH for gas.
+- *Can you mint with no funds?* No. `mintItem` writes to storage and must pay gas, so a wallet with 0 ETH fails with insufficient funds; view calls are free.
 
 == Crowdfunding
 
-- *Withdraw twice?* The first call zeroes the balance; the second sends 0 ETH and succeeds.
-- *Execute twice?* Before funding it only sets `openToWithdraw` (harmless); after completion `notCompleted` blocks it.
-- *Deadline?* `execute()` sends the full balance to `FundingRecipient` if `balance >= threshold`, otherwise opens refunds; `receive()` routes direct ETH into `contribute()`.
+- *What happens if you withdraw again after already withdrawing?* With `openToWithdraw` true, the first call zeroes `balances[msg.sender]` before sending ETH; a second call still succeeds but sends 0 wei while spending gas, unless the caller rejects zero-value transfers. `balances` is keyed per address, so other users are unaffected.
+- *Why did `timeLeft()` stay frozen locally?* Default Hardhat/anvil automine advances `block.timestamp` only when a new block is produced (a transaction or `evm_mine`); use `evm_increaseTime` plus `evm_mine`, or a block-time node, to see it change.
+- *Can you withdraw freely after the deadline?* Only after `execute()` finds `address(this).balance < threshold` and sets `openToWithdraw = true`. Before that `withdraw()` reverts `NotOpenToWithdraw`, and after successful completion `notCompleted` blocks it.
 
 == Token Vendor
 
-- *Buy 10 for 0.1 ETH?* Yes: `tokensPerEth = 100`, provided the Vendor holds enough GLD.
-- *Why approve?* `sellTokens` uses `transferFrom`, so the Vendor needs an allowance; approve only the needed amount.
-- *Withdraw?* `withdraw()` is `onlyOwner` and can drain all ETH, which would break buybacks.
+- *Why `approve()` before selling?* `YourToken` balances live inside the token contract, so Vendor cannot move them directly. The user grants Vendor an allowance via `approve()`, then `sellTokens()` calls `transferFrom(msg.sender, address(this), amount)` and returns ETH.
+- *Should owner `withdraw()` exist in production, and would removing it attract more users?* No: it lets the owner drain the ETH backing buybacks (rug-pull risk), so immutable reserves make the token safer to trust. The lab keeps it only because Checkpoint 3 tests expect it.
 
 == Dice Game
 
-- *Predictable roll?* Yes: `keccak256(blockhash(block.number - 1), DiceGame, nonce) % 16` is fully public and deterministic.
-- *RiggedRoll?* It recomputes the roll, reverts `NotWinningRoll` for rolls above 5, and only calls `rollTheDice{value: 0.002 ether}()` when winning.
-- *Prize?* It goes to `RiggedRoll`; `withdraw` is `onlyOwner` and checks `InsufficientBalance`.
-
-== DEX
-
-- *Fee?* `xInputWithFee = xInput * 997`; `yOutput = xInputWithFee * yReserves / (1000 * xReserves + xInputWithFee)`; the fee stays in the pool.
-- *Reserves?* Subtract `msg.value` from the ETH balance before quoting; `deposit()` adds 1 wei to the token amount so integer rounding does not underfund the pool; `init()` runs once.
-- *Slippage?* Swaps lack `minOut` and `deadline`, so sandwich attacks are possible; add both checks.
-
-== Oracles
-
-- *Whitelist risks?* Owner-key compromise, collusion, or a compromised `SimpleOracle` can skew the median.
-- *Staking?* Manipulation needs a majority of effective stake, and deviation above 10% risks slashing.
-- *Optimistic?* Outcomes are accepted unless disputed; proposer and disputer post `2x` bonds, the decider settles, the loser's bond goes to the decider, and the winner gets reward + bond.
+- *Is the roll predictable?* Yes. `rollTheDice()` computes `keccak256(abi.encodePacked(blockhash(block.number - 1), address(this), nonce)) % 16`; all inputs are public, so a contract can reproduce the roll in the same block.
+- *Why use a contract instead of Node.js?* Atomicity: `RiggedRoll.riggedRoll()` checks the roll and calls `rollTheDice()` in one transaction, reverting `NotWinningRoll` when roll > 5. An off-chain script can lose the 0.002 ETH fee if another transaction changes the nonce or lands in the next block.
+- *Who can call `withdraw()` on `RiggedRoll`?* Only the owner (`onlyOwner`), set to the frontend/burner wallet at deployment. It can send prizes to any target address; other callers revert with `OwnableUnauthorizedAccount`.
