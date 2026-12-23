@@ -72,8 +72,14 @@
 
 == Build a DEX
 
-`DEX` is a constant-product AMM ($x dot y = k$) between ETH and `Balloons` (BAL) with a 0.3% fee: `xInputWithFee = xInput * 997` and `yOutput = xInputWithFee * yReserves / (1000 * xReserves + xInputWithFee)`. `init()` can run once and mints LP shares equal to the ETH balance; `ethToToken()` and `tokenToEth()` quote against reserves before applying the input; `deposit()` adds 1 wei to the token amount so integer rounding does not underfund the pool; `withdraw()` returns ETH and BAL proportionally. Swaps have no `minAmountOut` or deadline, so they are vulnerable to sandwich attacks; adding a slippage tolerance fixes both sandwiching and same-block concurrency. Verified with 12 passing tests and deployed on Sepolia with 0.02 ETH / 0.02 BAL.
+- `price()` applies the 0.3% fee via `997/1000`: `yOutput = xInput * 997 * yReserves / (1000 * xReserves + xInput * 997)`; `price(1 ETH, 5 ETH, 5 BAL) = 831248957812239453` wei BAL.
+- `init()` is single-use (`DexAlreadyInitialized`); `ethToToken()` uses `address(this).balance - msg.value` as the pre-swap reserve; `deposit()` adds `1 wei` to `tokenDeposit` to round up and mints `msg.value * totalLiquidity / ethReserve` LP.
+- `withdraw()` burns LP and returns both assets proportionally; swaps lack `minAmountOut`/`deadline`, so they are sandwichable until a slippage tolerance is added.
+- 12 tests passing; Sepolia pool initialized with 0.02 ETH + 0.02 BAL via `DEX_INIT_ETH`; `EthToTokenSwap` emits `(swapper, tokenOutput, ethInput)`.
 
 == Oracles
 
-`WhitelistOracle` deploys `SimpleOracle` children, removes them with swap-and-pop, and returns the median of feeds no older than 24 seconds; one compromised admin key or provider collusion breaks it. `StakingOracle` uses a 100 ORA minimum stake, 24-block buckets, 1 ORA rewards and missed-bucket penalties, and slashes nodes reporting more than 10% away from the median. `OptimisticOracle` models an assertion as a real-world yes/no claim: `assertEvent()` locks a 2x reward bond, `proposeOutcome()` and `disputeOutcome()` enforce timing and bond rules, `claimUndisputedReward()`/`claimDisputedReward()`/`claimRefund()` pay out after the dispute window, and `settleAssertion()` lets the decider choose the winner. Verified with 35 passing OptimisticOracle tests; `OptimisticOracle` and `Decider` are verified on Sepolia.
+- `WhitelistOracle`: median of feeds with timestamps within `STALE_DATA_WINDOW = 24` seconds; swap-and-pop `removeOracle()`; owner key compromise or >50% provider collusion breaks it.
+- `StakingOracle`: `MINIMUM_STAKE = 100 ORA`, `BUCKET_WINDOW = 24` blocks, `MAX_DEVIATION_BPS = 1000` (10%), `MISREPORT_PENALTY = 100 ORA`, `INACTIVITY_PENALTY = 1 ORA` per missed bucket, `WAITING_PERIOD = 2` buckets; rewards and stake are in ORA.
+- `OptimisticOracle`: `bond = 2 * reward`, `MINIMUM_ASSERTION_WINDOW = 180 s`, `DISPUTE_WINDOW = 180 s`; disputed winner gets `reward + bond`, loser's bond goes to `decider`, undisputed proposer gets `reward + bond`, expired/no-proposal refund returns `reward`; `getResolution()` reverts `NotProposedAssertion` on expired assertions.
+- 35 OptimisticOracle tests passing; `OptimisticOracle` and `Decider` verified on Sepolia.
