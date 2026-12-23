@@ -72,7 +72,7 @@
 
 == Build a DEX
 
-- `price()` applies the 0.3% fee via `997/1000`: `yOutput = xInput * 997 * yReserves / (1000 * xReserves + xInput * 997)`; `price(1 ETH, 5 ETH, 5 BAL) = 831248957812239453` wei BAL.
+- `price()` applies the 0.3% fee via `997/1000`: `yOutput = xInput * 997 * yReserves / (1000 * xReserves + xInput * 997)`; `price(1 ETH, 5 ETH, 5 BAL) = 831248957812239453` base units (≈ 0.8312 BAL).
 - `init()` is single-use (`DexAlreadyInitialized`); `ethToToken()` uses `address(this).balance - msg.value` as the pre-swap reserve; `deposit()` adds `1 wei` to `tokenDeposit` to round up and mints `msg.value * totalLiquidity / ethReserve` LP.
 - `withdraw()` burns LP and returns both assets proportionally; swaps lack `minAmountOut`/`deadline`, so they are sandwichable until a slippage tolerance is added.
 - 12 tests passing; Sepolia pool initialized with 0.02 ETH + 0.02 BAL via `DEX_INIT_ETH`; `EthToTokenSwap` emits `(swapper, tokenOutput, ethInput)`.
